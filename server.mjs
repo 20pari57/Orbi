@@ -22,6 +22,14 @@ try {
 }
 const records = client?.db("orbi").collection("progress");
 app.use(express.json());
+app.get("/api/paper/:subject/:year", (req, res) => {
+  const items = pyqs.filter(
+    (q) =>
+      String(q.s) === req.params.subject && String(q.year) === req.params.year,
+  );
+  if (!items.length) return res.sendStatus(404);
+  res.json(items);
+});
 app.get("/api/question/:key", (req, res) =>
   details.has(req.params.key)
     ? res.json(details.get(req.params.key))

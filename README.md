@@ -16,7 +16,7 @@ On first startup the server downloads three pinned public JSON files from raw.gi
 
 Questions originate from GATE. The archives are third-party transcriptions for personal study. Their content is fetched locally and is excluded from this repository. Check rights before redistribution or hosting. Years are represented but completeness, tags and keys have not been independently verified. Question numbers follow archive ordering, which can differ from master papers. Consult linked sources for missing figures or solutions. IT entries link out for explanations.
 
-Open a subject, choose an available year or All years, then filter by chapter, paper or type. Year counts include review-only entries. Practice all skips 99 review-only entries with missing or ambiguous data. The other 2,580 support single choice, exact-set multiple select and inclusive numeric ranges. Software Engineering and Web Technology are legacy topics. Use Original practice below the year cards for the original drills where available.
+Choose a subject and year to load every question on one sheet. Submit answers inline, retry or jump to the next question. Refreshing the same tab restores the year, filters and submitted sheet answers. All years opens the cross-year list. Filter by chapter, paper or type. Year counts include review-only entries. Practice all skips 99 review-only entries with missing or ambiguous data. The other 2,580 support single choice, exact-set multiple select and inclusive numeric ranges. Software Engineering and Web Technology are legacy topics. Use Original practice below the year list for the original drills where available.
 
 ## Progress
 

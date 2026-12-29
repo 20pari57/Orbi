@@ -89,16 +89,239 @@ const questions = papers.concat(
   ),
 );
 let writes = Promise.resolve();
+
+function Question({ q, mark, record, next, nextLabel, inline = false }) {
+  const storageKey = "attempt:" + q.key;
+  const [pick, choose] = useState(() =>
+    inline ? JSON.parse(sessionStorage.getItem(storageKey)) : null,
+  );
+  const [done, submit] = useState(() => inline && !!pick?.length);
+  const correct = grade(q, pick);
+  React.useEffect(() => {
+    if (!inline) return;
+    if (done) sessionStorage.setItem(storageKey, JSON.stringify(pick));
+    else sessionStorage.removeItem(storageKey);
+  }, [inline, done, pick, storageKey]);
+  return (
+    <article id={q.key}>
+      <div className="row">
+        <small>
+          {q.name} / {q.topic}
+        </small>
+        {mark(q)}
+      </div>
+      <p>
+        {q.label} · {q.type.toUpperCase()} ·{" "}
+        {q.review
+          ? "Review only"
+          : q.type === "msq"
+            ? "Select all that apply"
+            : q.type === "nat"
+              ? "Numerical answer"
+              : "Select one"}
+      </p>
+      {q.source && (
+        <p className="source">
+          Community archive ·{" "}
+          <a href={q.source} target="_blank" rel="noreferrer">
+            View source / solution ↗
+          </a>
+        </p>
+      )}
+      <h2>
+        <Rich>{q.text}</Rich>
+      </h2>
+      {q.images?.length > 0 && (
+        <details key={q.key}>
+          <summary>
+            Figures &amp; attachments ({q.images.length}) · may include
+            solutions
+          </summary>
+          {q.images.map((src, i) => (
+            <img
+              key={i}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              src={src}
+              alt="Figure unavailable · check source"
+            />
+          ))}
+        </details>
+      )}
+      {q.type === "nat" && !q.review && (
+        <input
+          className="option"
+          type="number"
+          step="any"
+          aria-label="Numerical answer"
+          placeholder="Enter your answer"
+          disabled={done}
+          value={pick ?? ""}
+          onChange={(e) => choose(e.target.value)}
+        />
+      )}
+      {q.choices.map((x, i) => (
+        <button
+          key={i}
+          disabled={done || q.review}
+          className={
+            "option " +
+            (done && q.answer.includes("ABCD"[i])
+              ? "green"
+              : pick?.includes("ABCD"[i])
+                ? done
+                  ? "red"
+                  : "selected"
+                : "")
+          }
+          onClick={() => {
+            const letter = "ABCD"[i];
+            choose(
+              q.type !== "msq"
+                ? [letter]
+                : pick?.includes(letter)
+                  ? pick.filter((x) => x !== letter)
+                  : [...(pick || []), letter],
+            );
+          }}
+        >
+          <b>{"ABCD"[i]}</b>
+          <Rich>{x}</Rich>
+          {done && q.answer.includes("ABCD"[i]) && <CheckCircle2 />}
+          {done &&
+            pick?.includes("ABCD"[i]) &&
+            !q.answer.includes("ABCD"[i]) && <XCircle />}
+        </button>
+      ))}
+      {q.review ? (
+        <p>
+          Incomplete transcription or key. Use the source for review. This entry
+          is excluded from scores.
+        </p>
+      ) : done ? (
+        <>
+          <div
+            role="status"
+            className={correct ? "feedback good" : "feedback bad"}
+          >
+            <h3>
+              {correct ? (
+                <>
+                  <Star fill="gold" /> Correct!
+                </>
+              ) : (
+                "Incorrect · Answer " + q.answer.join(", ")
+              )}
+            </h3>
+            {!correct && <p>You chose {String(pick)}.</p>}
+            <Rich>
+              {q.why ||
+                "No worked solution in this archive. Check the linked source."}
+            </Rich>
+          </div>
+          <button
+            className="back retry"
+            onClick={() => {
+              submit(false);
+              choose(null);
+            }}
+          >
+            Try again
+          </button>
+          <button className="primary" onClick={next}>
+            {nextLabel}
+            <ArrowRight />
+          </button>
+        </>
+      ) : (
+        <button
+          disabled={!pick?.length}
+          className="primary"
+          onClick={() => {
+            submit(true);
+            if (!inline) sessionStorage.removeItem(storageKey);
+            record(q.key, correct);
+          }}
+        >
+          Submit answer
+          <ArrowRight />
+        </button>
+      )}
+    </article>
+  );
+}
+
+function Sheet({ subject, year, shown, mark, record, finish }) {
+  const [rows, setRows] = useState(null);
+  const [attempt, retry] = useState(0);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/paper/" + subject + "/" + year, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw Error();
+        return res.json();
+      })
+      .then((items) => setRows(new Map(items.map((x) => [x.key, x]))))
+      .catch(() => {
+        if (!controller.signal.aborted) setRows(false);
+      });
+    return () => controller.abort();
+  }, [subject, year, attempt]);
+  if (!shown.length) return <p>No questions match these filters.</p>;
+  if (rows === null) return <p>Loading questions…</p>;
+  if (!rows || shown.some((x) => !rows.has(x.key)))
+    return (
+      <button
+        onClick={() => {
+          setRows(null);
+          retry(attempt + 1);
+        }}
+      >
+        Questions unavailable · Retry
+      </button>
+    );
+  return shown.map((x, i) => {
+    const following = shown[i + 1];
+    return (
+      <Question
+        key={x.key}
+        inline
+        q={rows.get(x.key)}
+        mark={mark}
+        record={record}
+        nextLabel={following ? "Next question" : "Back to years"}
+        next={() =>
+          following
+            ? document.getElementById(following.key)?.scrollIntoView()
+            : finish()
+        }
+      />
+    );
+  });
+}
+
+const last = JSON.parse(sessionStorage.getItem("orbi-view") || "null");
+const resume =
+  last &&
+  questions.some(
+    (x) => x.s === last.subject && String(x.year) === last.filters.year,
+  );
 function App() {
   const [data, set] = useState(initial || { saved: [], results: {} });
   const [page, go] = useState(0),
-    [subject, open] = useState(null),
+    [subject, open] = useState(resume ? last.subject : null),
     [query, search] = useState("");
-  const [quiz, start] = useState([]),
-    [pick, choose] = useState(null),
-    [done, submit] = useState(false);
+  const [quiz, start] = useState([]);
   const { saved, results } = data;
-  const [filters, filter] = useState({});
+  const [filters, filter] = useState(resume ? last.filters : {});
+  React.useEffect(() => {
+    if (Number(filters.year))
+      sessionStorage.setItem("orbi-view", JSON.stringify({ subject, filters }));
+    else sessionStorage.removeItem("orbi-view");
+  }, [subject, filters]);
+  function record(key, value) {
+    save({ results: { ...results, [key]: value } });
+  }
   const [detail, load] = useState(null);
   const current = quiz[0];
   React.useEffect(() => {
@@ -113,11 +336,10 @@ function App() {
     return () => controller.abort();
   }, [current]);
   const q = current?.year
-      ? detail?.key === current.key
-        ? detail
-        : null
-      : current,
-    correct = q && grade(q, pick);
+    ? detail?.key === current.key
+      ? detail
+      : null
+    : current;
   const solved = questions.filter((x) => results[x.key] === true).length,
     total = Object.keys(results).length;
   function save(change) {
@@ -137,8 +359,7 @@ function App() {
   }
   function play(list = []) {
     start(list);
-    submit(false);
-    choose(null);
+
     window.scrollTo(0, 0);
   }
   function nav(i) {
@@ -356,144 +577,14 @@ function App() {
               Unable to load question · Return
             </button>
           ) : q ? (
-            <article>
-              <div className="row">
-                <small>
-                  {q.name} / {q.topic}
-                </small>
-                {mark(q)}
-              </div>
-              <p>
-                {q.label} ·{" "}
-                {q.review
-                  ? "Review only"
-                  : q.type === "msq"
-                    ? "Select all that apply"
-                    : q.type === "nat"
-                      ? "Numerical answer"
-                      : "Select one"}
-              </p>
-              {q.source && (
-                <p className="source">
-                  Community archive ·{" "}
-                  <a href={q.source} target="_blank" rel="noreferrer">
-                    View source / solution ↗
-                  </a>
-                </p>
-              )}
-              <h2>
-                <Rich>{q.text}</Rich>
-              </h2>
-              {q.images?.length > 0 && (
-                <details key={q.key}>
-                  <summary>
-                    Figures &amp; attachments ({q.images.length}) · may include
-                    solutions
-                  </summary>
-                  {q.images.map((src, i) => (
-                    <img
-                      key={i}
-                      referrerPolicy="no-referrer"
-                      loading="lazy"
-                      src={src}
-                      alt="Figure unavailable · check source"
-                    />
-                  ))}
-                </details>
-              )}
-              {q.type === "nat" && !q.review && (
-                <input
-                  className="option"
-                  type="number"
-                  step="any"
-                  aria-label="Numerical answer"
-                  placeholder="Enter your answer"
-                  disabled={done}
-                  value={pick ?? ""}
-                  onChange={(e) => choose(e.target.value)}
-                />
-              )}
-              {q.choices.map((x, i) => (
-                <button
-                  key={i}
-                  disabled={done || q.review}
-                  className={
-                    "option " +
-                    (done && q.answer.includes("ABCD"[i])
-                      ? "green"
-                      : pick?.includes("ABCD"[i])
-                        ? done
-                          ? "red"
-                          : "selected"
-                        : "")
-                  }
-                  onClick={() => {
-                    const letter = "ABCD"[i];
-                    choose(
-                      q.type !== "msq"
-                        ? [letter]
-                        : pick?.includes(letter)
-                          ? pick.filter((x) => x !== letter)
-                          : [...(pick || []), letter],
-                    );
-                  }}
-                >
-                  <b>{"ABCD"[i]}</b>
-                  <Rich>{x}</Rich>
-                  {done && q.answer.includes("ABCD"[i]) && <CheckCircle2 />}
-                  {done &&
-                    pick?.includes("ABCD"[i]) &&
-                    !q.answer.includes("ABCD"[i]) && <XCircle />}
-                </button>
-              ))}
-              {q.review ? (
-                <p>
-                  Incomplete transcription or key. Use the source for review.
-                  This entry is excluded from scores.
-                </p>
-              ) : done ? (
-                <>
-                  <div
-                    role="status"
-                    className={correct ? "feedback good" : "feedback bad"}
-                  >
-                    <h3>
-                      {correct ? (
-                        <>
-                          <Star fill="gold" /> Correct!
-                        </>
-                      ) : (
-                        "Incorrect · Answer " + q.answer.join(", ")
-                      )}
-                    </h3>
-                    {!correct && <p>You chose {String(pick)}.</p>}
-                    <Rich>
-                      {q.why ||
-                        "No worked solution in this archive. Check the linked source."}
-                    </Rich>
-                  </div>
-                  <button
-                    className="primary"
-                    onClick={() => play(quiz.slice(1))}
-                  >
-                    {quiz.length > 1 ? "Next question" : "Finish practice"}
-                    <ArrowRight />
-                  </button>
-                </>
-              ) : (
-                <button
-                  disabled={!pick?.length}
-                  className="primary"
-                  onClick={() => {
-                    submit(true);
-                    save({ results: { ...results, [q.key]: correct } });
-                  }}
-                >
-                  Submit answer
-                  <ArrowRight />
-                </button>
-              )}
-            </article>
+            <Question
+              key={q.key}
+              q={q}
+              mark={mark}
+              record={record}
+              next={() => play(quiz.slice(1))}
+              nextLabel={quiz.length > 1 ? "Next question" : "Finish practice"}
+            />
           ) : subject !== null && !year ? (
             <Years name={bank[subject][0]} pool={pool} select={selectYear} />
           ) : (
@@ -507,7 +598,9 @@ function App() {
               </h2>
               <p>
                 {subject !== null
-                  ? "Choose a chapter or practice all chapters."
+                  ? Number(year)
+                    ? "Answer below or choose a chapter to narrow the list."
+                    : "Choose a chapter or practice all chapters."
                   : page === 1
                     ? "Questions you save during practice appear here."
                     : solved +
@@ -555,36 +648,56 @@ function App() {
                   </p>
                 </>
               )}
-              {!!ready.length && (
+              {!Number(year) && !!ready.length && (
                 <button className="primary" onClick={() => play(ready)}>
                   Practice all ({ready.length}) <ArrowRight />
                 </button>
               )}
-              {shown.map((x) => (
-                <div className="item" key={x.key}>
-                  <button onClick={() => play([x])}>
-                    {results[x.key] ? (
-                      <CheckCircle2 color="aquamarine" />
-                    ) : results[x.key] === false ? (
-                      <XCircle color="salmon" />
-                    ) : (
-                      <Orbit />
-                    )}
-                    <span>
-                      {subject === null ? x.name + " · " : ""}
-                      {x.topic} · {x.label} · {x.type.toUpperCase()}
-                      {x.review ? " · Review only" : ""}
-                      {year && (
-                        <span className="excerpt">
-                          <Rich>{x.preview || x.text}</Rich>
-                        </span>
+              {Number(year) > 0 ? (
+                <Sheet
+                  key={subject + "-" + year}
+                  subject={subject}
+                  year={year}
+                  shown={shown}
+                  mark={mark}
+                  record={record}
+                  finish={() => selectYear(null)}
+                />
+              ) : (
+                shown.map((x) => (
+                  <div className="item" key={x.key}>
+                    <button
+                      onClick={() =>
+                        play(
+                          year && !x.review
+                            ? ready.slice(ready.indexOf(x))
+                            : [x],
+                        )
+                      }
+                    >
+                      {results[x.key] ? (
+                        <CheckCircle2 color="aquamarine" />
+                      ) : results[x.key] === false ? (
+                        <XCircle color="salmon" />
+                      ) : (
+                        <Orbit />
                       )}
-                    </span>
-                    <ChevronRight />
-                  </button>
-                  {mark(x)}
-                </div>
-              ))}
+                      <span>
+                        {subject === null ? x.name + " · " : ""}
+                        {x.topic} · {x.label} · {x.type.toUpperCase()}
+                        {x.review ? " · Review only" : ""}
+                        {year && (
+                          <span className="excerpt">
+                            <Rich>{x.preview || x.text}</Rich>
+                          </span>
+                        )}
+                      </span>
+                      <ChevronRight />
+                    </button>
+                    {mark(x)}
+                  </div>
+                ))
+              )}
             </>
           )}
         </main>
