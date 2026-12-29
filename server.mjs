@@ -1,6 +1,11 @@
+import { archive, subjects as bank } from "./archive.mjs";
+const pyqs = await archive();
+const details = new Map(pyqs.map((x) => [x.key, x]));
+const papers = pyqs.map(
+  ({ text, choices, answer, why, images, ...summary }) => summary,
+);
 import express from "express";
 import { MongoClient } from "mongodb";
-import { bank } from "./bank.mjs";
 const app = express();
 let client;
 try {
@@ -14,7 +19,12 @@ try {
 }
 const records = client?.db("orbi").collection("progress");
 app.use(express.json());
-app.get("/api/bank", (req, res) => res.json({ bank, sync: !!records }));
+app.get("/api/question/:key", (req, res) =>
+  details.has(req.params.key)
+    ? res.json(details.get(req.params.key))
+    : res.sendStatus(404),
+);
+app.get("/api/bank", (req, res) => res.json({ bank, papers, sync: !!records }));
 app.use("/api/state/:id", async (req, res) => {
   const _id = req.params.id;
   if (!records || !/^[a-f0-9]{32}$/.test(_id)) return res.sendStatus(400);

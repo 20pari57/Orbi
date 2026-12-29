@@ -1,3 +1,5 @@
+import Rich from "./Rich";
+import { grade } from "./grading.mjs";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -44,6 +46,8 @@ const icons = [
   Sigma,
   Waypoints,
   Brain,
+  Braces,
+  Network,
 ];
 const colors = [
   "#569aff",
@@ -59,7 +63,7 @@ const id = (localStorage.id ||= Array.from(
   (x) => x.toString(16).padStart(2, "0"),
 ).join(""));
 const endpoint = "/api/state/" + id;
-const { bank, sync } = await (await fetch("/api/bank")).json();
+const { bank, papers, sync } = await (await fetch("/api/bank")).json();
 let initial = JSON.parse(localStorage.state || "null");
 if (sync) {
   const remote = await fetch(endpoint)
@@ -67,17 +71,21 @@ if (sync) {
     .catch(() => null);
   if (remote && (!initial || remote.time > initial.time)) initial = remote;
 }
-const questions = bank.flatMap(([name, ...rows], s) =>
-  rows.map(([topic, text, choices, answer, why], i) => ({
-    name,
-    topic,
-    text,
-    choices: choices.split("|"),
-    answer,
-    why,
-    s,
-    key: s + "-" + i,
-  })),
+const questions = papers.concat(
+  bank.flatMap(([name, ...rows], s) =>
+    rows.map(([topic, text, choices, answer, why], i) => ({
+      name,
+      topic,
+      text,
+      choices: choices.split("|"),
+      answer: ["ABCD"[answer]],
+      type: "mcq",
+      label: "Original practice",
+      why,
+      s,
+      key: s + "-" + i,
+    })),
+  ),
 );
 let writes = Promise.resolve();
 function App() {
@@ -89,8 +97,26 @@ function App() {
     [pick, choose] = useState(null),
     [done, submit] = useState(false);
   const { saved, results } = data;
-  const q = quiz[0],
-    correct = q && q.answer === pick;
+  const [filters, filter] = useState({});
+  const [detail, load] = useState(null);
+  const current = quiz[0];
+  React.useEffect(() => {
+    if (!current?.year) return;
+    const controller = new AbortController();
+    fetch("/api/question/" + current.key, { signal: controller.signal })
+      .then((r) => r.json())
+      .then(load)
+      .catch((e) => {
+        if (!controller.signal.aborted) load({ key: current.key, error: true });
+      });
+    return () => controller.abort();
+  }, [current]);
+  const q = current?.year
+      ? detail?.key === current.key
+        ? detail
+        : null
+      : current,
+    correct = q && grade(q, pick);
   const solved = questions.filter((x) => results[x.key] === true).length,
     total = Object.keys(results).length;
   function save(change) {
@@ -116,17 +142,24 @@ function App() {
   }
   function nav(i) {
     go(i);
+    filter({});
     open(null);
     search("");
     play();
   }
-  const shown = questions.filter((x) =>
+  const pool = questions.filter((x) =>
     subject !== null
       ? x.s === subject
       : page === 1
         ? saved.includes(x.key)
         : x.key in results,
   );
+  const shown = pool.filter((x) =>
+    Object.entries(filters).every(
+      ([k, v]) => !v || String(x[k] ?? "Original") === v,
+    ),
+  );
+  const ready = shown.filter((x) => !x.review);
   function mark(x) {
     const active = saved.includes(x.key);
     return (
@@ -170,7 +203,7 @@ function App() {
           </button>
         </div>
       </header>
-      {!page && subject === null && !q ? (
+      {!page && subject === null && !current ? (
         <main className="wrap">
           <section>
             <canvas width="1280" height="580" ref={space} />
@@ -181,7 +214,16 @@ function App() {
               <h1>
                 Practice <em>Universe</em>
               </h1>
-              <p>Choose a subject and practice chapter-wise MCQs.</p>
+              <p>
+                {papers.length
+                  ? papers.length.toLocaleString("en-US") +
+                    " PYQs · " +
+                    Math.min(...papers.map((x) => x.year)) +
+                    "–" +
+                    Math.max(...papers.map((x) => x.year)) +
+                    " · Subject-wise practice"
+                  : "Original practice · PYQ archive unavailable"}
+              </p>
               <div className="stats">
                 <CheckCircle2 />
                 {solved} solved
@@ -208,11 +250,16 @@ function App() {
           </div>
           <div className="grid">
             {bank.map(([name, ...rows], s) => {
-              const Icon = icons[s],
+              if (!questions.some((x) => x.s === s)) return null;
+              const items = questions.filter((x) => x.s === s),
+                Icon = icons[s],
                 count = questions.filter(
                   (x) => x.s === s && results[x.key],
                 ).length,
-                pct = Math.round((count / rows.length) * 100);
+                pct = Math.round(
+                  (count / Math.max(1, items.filter((x) => !x.review).length)) *
+                    100,
+                );
               if (
                 !(
                   name +
@@ -231,6 +278,8 @@ function App() {
                     "math",
                     "dm",
                     "ga",
+                    "se",
+                    "web",
                   ][s]
                 )
                   .toLowerCase()
@@ -254,7 +303,9 @@ function App() {
                     <div>
                       <h3>{name}</h3>
                       <span>
-                        {rows.length} chapters　·　{rows.length} MCQs
+                        {new Set(items.map((x) => x.topic)).size} topics ·{" "}
+                        {items.length - rows.length} PYQs
+                        {rows.length > 0 ? " · " + rows.length + " drills" : ""}
                       </span>
                     </div>
                     <ChevronRight size={18} />
@@ -280,7 +331,13 @@ function App() {
                 ? tabs[page]
                 : "All subjects"}
           </button>
-          {q ? (
+          {current && !q ? (
+            <p>Loading question…</p>
+          ) : q?.error ? (
+            <button onClick={() => play()}>
+              Unable to load question · Return
+            </button>
+          ) : q ? (
             <article>
               <div className="row">
                 <small>
@@ -288,30 +345,95 @@ function App() {
                 </small>
                 {mark(q)}
               </div>
-              <h2>{q.text}</h2>
+              <p>
+                {q.label} ·{" "}
+                {q.review
+                  ? "Review only"
+                  : q.type === "msq"
+                    ? "Select all that apply"
+                    : q.type === "nat"
+                      ? "Numerical answer"
+                      : "Select one"}
+              </p>
+              {q.source && (
+                <p className="source">
+                  Community archive ·{" "}
+                  <a href={q.source} target="_blank" rel="noreferrer">
+                    View source / solution ↗
+                  </a>
+                </p>
+              )}
+              <h2>
+                <Rich>{q.text}</Rich>
+              </h2>
+              {q.images?.length > 0 && (
+                <details key={q.key}>
+                  <summary>
+                    Figures &amp; attachments ({q.images.length}) · may include
+                    solutions
+                  </summary>
+                  {q.images.map((src, i) => (
+                    <img
+                      key={i}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      src={src}
+                      alt="Figure unavailable · check source"
+                    />
+                  ))}
+                </details>
+              )}
+              {q.type === "nat" && !q.review && (
+                <input
+                  className="option"
+                  type="number"
+                  step="any"
+                  aria-label="Numerical answer"
+                  placeholder="Enter your answer"
+                  disabled={done}
+                  value={pick ?? ""}
+                  onChange={(e) => choose(e.target.value)}
+                />
+              )}
               {q.choices.map((x, i) => (
                 <button
                   key={i}
-                  disabled={done}
+                  disabled={done || q.review}
                   className={
                     "option " +
-                    (done && i === q.answer
+                    (done && q.answer.includes("ABCD"[i])
                       ? "green"
-                      : pick === i
+                      : pick?.includes("ABCD"[i])
                         ? done
                           ? "red"
                           : "selected"
                         : "")
                   }
-                  onClick={() => choose(i)}
+                  onClick={() => {
+                    const letter = "ABCD"[i];
+                    choose(
+                      q.type !== "msq"
+                        ? [letter]
+                        : pick?.includes(letter)
+                          ? pick.filter((x) => x !== letter)
+                          : [...(pick || []), letter],
+                    );
+                  }}
                 >
                   <b>{"ABCD"[i]}</b>
-                  {x}
-                  {done && i === q.answer && <CheckCircle2 />}
-                  {done && i === pick && !correct && <XCircle />}
+                  <Rich>{x}</Rich>
+                  {done && q.answer.includes("ABCD"[i]) && <CheckCircle2 />}
+                  {done &&
+                    pick?.includes("ABCD"[i]) &&
+                    !q.answer.includes("ABCD"[i]) && <XCircle />}
                 </button>
               ))}
-              {done ? (
+              {q.review ? (
+                <p>
+                  Incomplete transcription or key. Use the source for review.
+                  This entry is excluded from scores.
+                </p>
+              ) : done ? (
                 <>
                   <div
                     role="status"
@@ -323,16 +445,14 @@ function App() {
                           <Star fill="gold" /> Correct!
                         </>
                       ) : (
-                        "Incorrect · Answer " + "ABCD"[q.answer]
+                        "Incorrect · Answer " + q.answer.join(", ")
                       )}
                     </h3>
-                    {!correct && (
-                      <p>
-                        You chose {q.choices[pick]}. The correct answer is{" "}
-                        {q.choices[q.answer]}.
-                      </p>
-                    )}
-                    {q.why}
+                    {!correct && <p>You chose {String(pick)}.</p>}
+                    <Rich>
+                      {q.why ||
+                        "No worked solution in this archive. Check the linked source."}
+                    </Rich>
                   </div>
                   <button
                     className="primary"
@@ -344,7 +464,7 @@ function App() {
                 </>
               ) : (
                 <button
-                  disabled={pick === null}
+                  disabled={!pick?.length}
                   className="primary"
                   onClick={() => {
                     submit(true);
@@ -369,8 +489,46 @@ function App() {
                       total +
                       " attempted · Latest answers"}
               </p>
-              {!!shown.length && (
-                <button className="primary" onClick={() => play(shown)}>
+              {subject !== null && (
+                <>
+                  <div className="filters">
+                    {Object.entries({
+                      topic: "All chapters",
+                      year: "All years",
+                      paper: "CS + IT",
+                      type: "All types",
+                    }).map(([k, title]) => (
+                      <select
+                        aria-label={title}
+                        key={k}
+                        value={filters[k] || ""}
+                        onChange={(e) =>
+                          filter({ ...filters, [k]: e.target.value })
+                        }
+                      >
+                        <option value="">{title}</option>
+                        {[
+                          ...new Set(
+                            pool.map((x) => String(x[k] ?? "Original")),
+                          ),
+                        ]
+                          .sort()
+                          .map((v) => (
+                            <option key={v} value={v}>
+                              {k === "type" ? v.toUpperCase() : v}
+                            </option>
+                          ))}
+                      </select>
+                    ))}
+                  </div>
+                  <p>
+                    {ready.length} playable · {shown.length - ready.length}{" "}
+                    review only · Community keys may contain errors.
+                  </p>
+                </>
+              )}
+              {!!ready.length && (
+                <button className="primary" onClick={() => play(ready)}>
                   Practice all <ArrowRight />
                 </button>
               )}
@@ -385,7 +543,8 @@ function App() {
                       <Orbit />
                     )}
                     {subject === null ? x.name + " · " : ""}
-                    {x.topic}
+                    {x.topic} · {x.label} ·{" "}
+                    {x.review ? "Review" : x.type.toUpperCase()}
                     <ChevronRight />
                   </button>
                   {mark(x)}

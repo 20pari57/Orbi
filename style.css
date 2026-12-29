@@ -491,3 +491,56 @@ article {
     font-size: 10px;
   }
 }
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+select {
+  padding: 10px;
+  background: #171e37;
+  border: 1px solid #424664;
+  color: white;
+  border-radius: 10px;
+  max-width: 100%;
+}
+.rich {
+  display: block;
+  min-width: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.6;
+}
+.rich .katex {
+  font-size: 1em;
+}
+details img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  background: white;
+  color: black;
+  margin: 14px auto;
+  filter: none;
+}
+details,
+summary,
+a,
+.source {
+  color: #b6acff;
+  cursor: pointer;
+  font-size: 14px;
+}
+.item button {
+  text-align: left;
+}
+.item svg {
+  flex: none;
+}
+.inner article h2 {
+  font-size: 18px;
+  letter-spacing: 0;
+}
