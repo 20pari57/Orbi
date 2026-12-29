@@ -2,7 +2,10 @@ import { archive, subjects as bank } from "./archive.mjs";
 const pyqs = await archive();
 const details = new Map(pyqs.map((x) => [x.key, x]));
 const papers = pyqs.map(
-  ({ text, choices, answer, why, images, ...summary }) => summary,
+  ({ text, choices, answer, why, images, ...summary }) => ({
+    ...summary,
+    preview: text.length > 175 ? text.slice(0, 175) + "…" : text,
+  }),
 );
 import express from "express";
 import { MongoClient } from "mongodb";

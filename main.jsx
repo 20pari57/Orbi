@@ -1,3 +1,4 @@
+import Years from "./Years";
 import Rich from "./Rich";
 import { grade } from "./grading.mjs";
 import React, { useState } from "react";
@@ -154,9 +155,19 @@ function App() {
         ? saved.includes(x.key)
         : x.key in results,
   );
-  const shown = pool.filter((x) =>
+  const year = filters.year;
+  function selectYear(year) {
+    filter({ year });
+    window.scrollTo(0, 0);
+  }
+  const yearPool = pool.filter(
+    (x) =>
+      !year ||
+      (year === "All" ? !!x.year : String(x.year ?? "Original") === year),
+  );
+  const shown = yearPool.filter((x) =>
     Object.entries(filters).every(
-      ([k, v]) => !v || String(x[k] ?? "Original") === v,
+      ([k, v]) => k === "year" || !v || String(x[k] ?? "Original") === v,
     ),
   );
   const ready = shown.filter((x) => !x.review);
@@ -323,12 +334,19 @@ function App() {
         </main>
       ) : (
         <main className="wrap inner">
-          <button className="back" onClick={() => (q ? play() : nav(0))}>
-            <ArrowLeft size={17} />{" "}
-            {q && subject !== null
-              ? "Chapters"
-              : q
-                ? tabs[page]
+          <button
+            className="back"
+            onClick={() =>
+              current ? play() : year ? selectYear(null) : nav(0)
+            }
+          >
+            <ArrowLeft size={17} />
+            {current
+              ? year
+                ? "Questions"
+                : tabs[page]
+              : year
+                ? "Choose year"
                 : "All subjects"}
           </button>
           {current && !q ? (
@@ -476,9 +494,17 @@ function App() {
                 </button>
               )}
             </article>
+          ) : subject !== null && !year ? (
+            <Years name={bank[subject][0]} pool={pool} select={selectYear} />
           ) : (
             <>
-              <h2>{subject !== null ? bank[subject][0] : tabs[page]}</h2>
+              <h2>
+                {subject !== null
+                  ? bank[subject][0] +
+                    " · " +
+                    (year === "All" ? "All years" : year)
+                  : tabs[page]}
+              </h2>
               <p>
                 {subject !== null
                   ? "Choose a chapter or practice all chapters."
@@ -494,8 +520,10 @@ function App() {
                   <div className="filters">
                     {Object.entries({
                       topic: "All chapters",
-                      year: "All years",
-                      paper: "CS + IT",
+
+                      ...(yearPool.some((x) => x.paper === "IT")
+                        ? { paper: "CS + IT" }
+                        : {}),
                       type: "All types",
                     }).map(([k, title]) => (
                       <select
@@ -509,7 +537,7 @@ function App() {
                         <option value="">{title}</option>
                         {[
                           ...new Set(
-                            pool.map((x) => String(x[k] ?? "Original")),
+                            yearPool.map((x) => String(x[k] ?? "Original")),
                           ),
                         ]
                           .sort()
@@ -529,7 +557,7 @@ function App() {
               )}
               {!!ready.length && (
                 <button className="primary" onClick={() => play(ready)}>
-                  Practice all <ArrowRight />
+                  Practice all ({ready.length}) <ArrowRight />
                 </button>
               )}
               {shown.map((x) => (
@@ -542,9 +570,16 @@ function App() {
                     ) : (
                       <Orbit />
                     )}
-                    {subject === null ? x.name + " · " : ""}
-                    {x.topic} · {x.label} ·{" "}
-                    {x.review ? "Review" : x.type.toUpperCase()}
+                    <span>
+                      {subject === null ? x.name + " · " : ""}
+                      {x.topic} · {x.label} · {x.type.toUpperCase()}
+                      {x.review ? " · Review only" : ""}
+                      {year && (
+                        <span className="excerpt">
+                          <Rich>{x.preview || x.text}</Rich>
+                        </span>
+                      )}
+                    </span>
                     <ChevronRight />
                   </button>
                   {mark(x)}
