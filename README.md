@@ -2,6 +2,11 @@
 
 GATE CS & IT practice with 32 original drills and an on-demand community PYQ archive.
 
+# Orbi OverView 
+
+<img width="1467" height="824" alt="Screenshot 2026-12-30 at 12 02 39 PM" src="https://github.com/user-attachments/assets/835d927a-286f-45f0-9b06-f4501f8157ba" />
+
+
 
 ## System Design: Year-wise Question Cards
 
