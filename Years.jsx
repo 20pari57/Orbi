@@ -1,50 +1,44 @@
-import React from "react";
-import { ChevronRight } from "lucide-react";
+import React, { useMemo } from "react";
+import { groupYears } from "./yearFilters.mjs";
 
-export default function Years({ name, pool, select }) {
-  const papers = pool.filter((x) => x.year);
-  const years = [...new Set(papers.map((x) => x.year))].sort((a, b) => b - a);
-  const drills = pool.length - papers.length;
+/** @param {{pool:import('./yearFilters.mjs').SubjectQuestion[], year?:string, select:(year:string)=>void}} props */
+export default function Years({ pool, year, select }) {
+  const years = useMemo(() => groupYears(pool), [pool]);
+  if (!years.length) return null;
   return (
-    <>
-      <h2>{name}</h2>
+    <div role="group" aria-label="Filter by year" className="year-panel">
       <div className="year-heading">
-        <p>{years.length ? "Choose a year" : "No past papers available"}</p>
-        {papers.length > 0 && (
-          <button onClick={() => select("All")}>
-            All years ({papers.length}) <ChevronRight size={16} />
-          </button>
-        )}
+        <strong>Browse by year</strong>
+        <button type="button" aria-pressed={!year} onClick={() => select("")}>
+          All years ({pool.length})
+        </button>
       </div>
       <div className="years">
-        {years.map((year) => {
-          const list = papers.filter((x) => x.year === year);
+        {years.map((group) => {
+          const active = year === group.year;
           return (
             <button
               className="year"
-              key={year}
-              onClick={() => select(String(year))}
+              key={group.year}
+              type="button"
+              aria-pressed={active}
+              onClick={() => select(active ? "" : group.year)}
             >
-              <strong>{year}</strong>
+              <strong>{group.year}</strong>
               <span>
-                {["mcq", "msq", "nat"].map((type) => {
-                  const count = list.filter((x) => x.type === type).length;
-                  return count ? (
-                    <span key={type}>
-                      {count} {type.toUpperCase()}
-                    </span>
-                  ) : null;
-                })}
+                {group.total} {group.total === 1 ? "question" : "questions"}
+              </span>
+              <span>
+                {Object.entries(group.types).map(([type, count]) => (
+                  <span key={type}>
+                    {count} {type.toUpperCase()}
+                  </span>
+                ))}
               </span>
             </button>
           );
         })}
       </div>
-      {drills > 0 && (
-        <button className="item" onClick={() => select("Original")}>
-          Original practice ({drills}) <ChevronRight size={18} />
-        </button>
-      )}
-    </>
+    </div>
   );
 }

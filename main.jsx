@@ -1,3 +1,4 @@
+import { filterQuestions, readFilters, subjectHash } from "./yearFilters.mjs";
 import Years from "./Years";
 import Rich from "./Rich";
 import { grade } from "./grading.mjs";
@@ -302,23 +303,13 @@ function Sheet({ shown, mark, record, finish }) {
 function route() {
   const params = new URLSearchParams(location.hash.slice(1));
   const subject = params.has("subject") ? Number(params.get("subject")) : null;
-  const year = params.get("year");
-
-  const pool = questions.filter((x) => x.s === subject);
-  if (!pool.length) return { subject: null, filters: {} };
-  const valid = pool.some((x) =>
-    year === "All" ? x.year : String(x.year ?? "Original") === year,
-  );
+  if (subject === null || !bank[subject]) return { subject: null, filters: {} };
   return {
     subject,
-    filters: valid
-      ? {
-          year,
-          ...Object.fromEntries(
-            ["type", "paper", "topic"].map((k) => [k, params.get(k) || ""]),
-          ),
-        }
-      : {},
+    filters: readFilters(
+      params,
+      questions.filter((q) => q.s === subject),
+    ),
   };
 }
 const initialRoute = route();
@@ -331,23 +322,21 @@ function App() {
   const { saved, results } = data;
   const [filters, filter] = useState(initialRoute.filters);
   function changeFilter(key, value) {
-    const params = new URLSearchParams(location.hash.slice(1));
-    if (value) params.set(key, value);
-    else params.delete(key);
-    history.replaceState(null, "", "#" + params);
-    filter({ ...filters, [key]: value });
+    if ((filters[key] || "") === value) return;
+    const next = { ...filters, [key]: value };
+    history.pushState(null, "", subjectHash(subject, next));
+    filter(next);
   }
-  function visit(subject, year) {
-    const params = new URLSearchParams();
-    if (subject !== null) params.set("subject", subject);
-    if (year) params.set("year", year);
+  function visit(subject) {
     history.pushState(
       null,
       "",
-      location.pathname + location.search + (params.size ? "#" + params : ""),
+      subject === null
+        ? location.pathname + location.search
+        : subjectHash(subject, {}),
     );
     open(subject);
-    filter(year ? { year } : {});
+    filter({});
     play();
   }
   React.useEffect(() => {
@@ -356,7 +345,7 @@ function App() {
       go(0);
       open(subject);
       filter(filters);
-      play();
+      start([]);
     }
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
@@ -393,27 +382,22 @@ function App() {
     search("");
     visit(null);
   }
-  const pool = questions.filter((x) =>
-    subject !== null
-      ? x.s === subject
-      : page === 1
-        ? saved.includes(x.key)
-        : x.key in results,
+  const pool = React.useMemo(
+    () =>
+      questions.filter((x) =>
+        subject !== null
+          ? x.s === subject
+          : page === 1
+            ? saved.includes(x.key)
+            : x.key in results,
+      ),
+    [subject, page, saved, results],
   );
   const year = filters.year;
-  function selectYear(year) {
-    visit(subject, year);
+  function selectYear(value) {
+    changeFilter("year", value);
   }
-  const yearPool = pool.filter(
-    (x) =>
-      !year ||
-      (year === "All" ? !!x.year : String(x.year ?? "Original") === year),
-  );
-  const shown = yearPool.filter((x) =>
-    Object.entries(filters).every(
-      ([k, v]) => k === "year" || !v || String(x[k] ?? "Original") === v,
-    ),
-  );
+  const shown = filterQuestions(pool, filters);
   const ready = shown.filter((x) => !x.review);
   function mark(x) {
     const active = saved.includes(x.key);
@@ -598,20 +582,13 @@ function App() {
         </main>
       ) : (
         <main className="wrap inner">
-          <button
-            className="back"
-            onClick={() =>
-              current ? play() : year ? selectYear(null) : nav(0)
-            }
-          >
+          <button className="back" onClick={() => (current ? play() : nav(0))}>
             <ArrowLeft size={17} />
             {current
-              ? year
+              ? subject !== null
                 ? "Questions"
                 : tabs[page]
-              : year
-                ? "Choose year"
-                : "All subjects"}
+              : "All subjects"}
           </button>
           {q ? (
             <Question
@@ -622,22 +599,17 @@ function App() {
               next={() => play(quiz.slice(1))}
               nextLabel={quiz.length > 1 ? "Next question" : "Finish practice"}
             />
-          ) : subject !== null && !year ? (
-            <Years name={bank[subject][0]} pool={pool} select={selectYear} />
           ) : (
             <>
-              <h2>
-                {subject !== null
-                  ? bank[subject][0] +
-                    " · " +
-                    (year === "All" ? "All years" : year)
-                  : tabs[page]}
-              </h2>
+              <h2>{subject !== null ? bank[subject][0] : tabs[page]}</h2>
+              {subject !== null && (
+                <Years pool={pool} year={year} select={selectYear} />
+              )}
               <p>
                 {subject !== null
-                  ? Number(year)
-                    ? "Answer below or choose a chapter to narrow the list."
-                    : "Choose a chapter or practice all chapters."
+                  ? pool.length
+                    ? "Choose a chapter or practice all chapters."
+                    : "No questions available for this subject."
                   : page === 1
                     ? "Questions you save during practice appear here."
                     : solved +
@@ -651,8 +623,8 @@ function App() {
                     {Object.entries({
                       topic: "All chapters",
 
-                      ...(yearPool.some((x) => x.paper === "IT")
-                        ? { paper: "CS + IT" }
+                      ...(pool.some((x) => x.paper === "IT" || !x.year)
+                        ? { paper: "All papers" }
                         : {}),
                       type: "All types",
                     }).map(([k, title]) => (
@@ -665,7 +637,7 @@ function App() {
                         <option value="">{title}</option>
                         {[
                           ...new Set(
-                            yearPool.map((x) => String(x[k] ?? "Original")),
+                            pool.map((x) => String(x[k] ?? "Original")),
                           ),
                         ]
                           .sort()
@@ -677,12 +649,32 @@ function App() {
                       </select>
                     ))}
                   </div>
+                  <div className="year-heading result-heading">
+                    <strong role="status">
+                      Showing {year || "All years"} · {shown.length}{" "}
+                      {shown.length === 1 ? "question" : "questions"}
+                    </strong>
+                    {year && (
+                      <button
+                        aria-label="Clear year filter"
+                        onClick={() => selectYear("")}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                   <p>
                     {ready.length} playable · {shown.length - ready.length}{" "}
                     review only · Community keys may contain errors.
                   </p>
                 </>
               )}
+              {subject !== null &&
+                pool.length > 0 &&
+                !year &&
+                !shown.length && (
+                  <p>No matching questions. Change the filters above.</p>
+                )}
               {!Number(year) && !!ready.length && (
                 <button className="primary" onClick={() => play(ready)}>
                   Practice all ({ready.length}) <ArrowRight />
@@ -694,7 +686,9 @@ function App() {
                   shown={shown}
                   mark={mark}
                   record={record}
-                  finish={() => selectYear(null)}
+                  finish={() =>
+                    document.querySelector(".year-panel")?.scrollIntoView()
+                  }
                 />
               ) : (
                 shown.map((x) => (
@@ -702,7 +696,7 @@ function App() {
                     <button
                       onClick={() =>
                         play(
-                          year && !x.review
+                          subject !== null && !x.review
                             ? ready.slice(ready.indexOf(x))
                             : [x],
                         )
@@ -719,9 +713,9 @@ function App() {
                         {subject === null ? x.name + " · " : ""}
                         {x.topic} · {x.label} · {x.type.toUpperCase()}
                         {x.review ? " · Review only" : ""}
-                        {year && (
+                        {subject !== null && (
                           <span className="excerpt">
-                            <Rich>{x.preview || x.text}</Rich>
+                            <Rich>{x.text.slice(0, 175)}</Rich>
                           </span>
                         )}
                       </span>
