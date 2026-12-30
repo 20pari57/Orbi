@@ -337,18 +337,17 @@ function App() {
     history.replaceState(null, "", "#" + params);
     filter({ ...filters, [key]: value });
   }
-  function visit(subject, year, type) {
+  function visit(subject, year) {
     const params = new URLSearchParams();
     if (subject !== null) params.set("subject", subject);
     if (year) params.set("year", year);
-    if (type) params.set("type", type);
     history.pushState(
       null,
       "",
       location.pathname + location.search + (params.size ? "#" + params : ""),
     );
     open(subject);
-    filter(year ? { year, type: type || "" } : {});
+    filter(year ? { year } : {});
     play();
   }
   React.useEffect(() => {
@@ -402,8 +401,8 @@ function App() {
         : x.key in results,
   );
   const year = filters.year;
-  function selectYear(year, type) {
-    visit(subject, year, type);
+  function selectYear(year) {
+    visit(subject, year);
   }
   const yearPool = pool.filter(
     (x) =>
