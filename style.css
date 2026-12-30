@@ -603,11 +603,11 @@ a,
   color: #91c6ff;
   background: #243457;
 }
-.year b:nth-child(2) {
+.year span button:nth-child(2) b {
   color: #cbbaff;
   background: #332957;
 }
-.year b:last-child {
+.year span button:last-child b {
   color: #75e7d2;
   background: #15383f;
 }
@@ -631,4 +631,36 @@ article {
 .retry {
   margin-top: 16px;
   height: auto;
+}
+.year {
+  display: flex;
+  align-items: center;
+  padding: 0 15px;
+}
+.year-open {
+  flex: 1;
+  align-self: stretch;
+  padding: 15px 0;
+}
+.year span button:disabled {
+  opacity: 0.45;
+}
+.year span button:hover:not(:disabled) b {
+  outline: 1px solid currentColor;
+}
+.archive-warning {
+  padding: 15px;
+  color: #ffdb90;
+  background: #171c34;
+}
+.archive-warning button {
+  text-decoration: underline;
+  margin-top: 6px;
+}
+@media (max-width: 540px) {
+  .year {
+    align-items: stretch;
+    padding-bottom: 12px;
+    gap: 0;
+  }
 }

@@ -20,25 +20,35 @@ export default function Years({ name, pool, select }) {
         {years.map((year) => {
           const list = papers.filter((x) => x.year === year);
           return (
-            <button
-              className="year"
-              key={year}
-              onClick={() => select(String(year))}
-            >
-              <span>
+            <div className="year" key={year}>
+              <button
+                className="year-open"
+                onClick={() => select(String(year))}
+              >
                 <strong>{year}</strong>
-                {list.length} {list.length === 1 ? "question" : "questions"}{" "}
+                {list.length} {list.length === 1 ? "question" : "questions"}
                 <ChevronRight size={18} />
-              </span>
+              </button>
               <span>
-                {["mcq", "msq", "nat"].map((type) => (
-                  <b key={type}>
-                    {list.filter((x) => x.type === type).length}{" "}
-                    {type.toUpperCase()}
-                  </b>
-                ))}
+                {["mcq", "msq", "nat"].map((type) => {
+                  const count = list.filter((x) => x.type === type).length;
+                  return (
+                    <button
+                      key={type}
+                      disabled={!count}
+                      aria-label={
+                        year + " " + type.toUpperCase() + " questions"
+                      }
+                      onClick={() => select(String(year), type)}
+                    >
+                      <b>
+                        {count} {type.toUpperCase()}
+                      </b>
+                    </button>
+                  );
+                })}
               </span>
-            </button>
+            </div>
           );
         })}
       </div>

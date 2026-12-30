@@ -10,25 +10,43 @@ const cs =
 const it =
   root +
   "mandalejayesh10-stack/gate-cse-pyq-archive/3f0f51038abd72319665c1b043c9965c2ee7943c/questions.json";
-async function load(url, hash) {
+async function download(url) {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(20000),
+  }).catch(() => null);
+  if (response?.ok) return Buffer.from(await response.arrayBuffer());
+  const { stdout } = await promisify(execFile)(
+    "curl",
+    ["-fsSL", "--max-time", "30", url],
+    { encoding: "buffer", maxBuffer: 20000000 },
+  );
+  return stdout;
+}
+async function load(url, hash, blob) {
   const path = ".data/" + hash + ".json";
   const valid = (b) =>
     b && createHash("sha256").update(b).digest("hex") === hash;
   let bytes = await readFile(path).catch(() => null);
   if (!valid(bytes)) {
     console.log("Downloading PYQ archive", url);
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(25000),
-    }).catch(() => null);
-    bytes = response?.ok
-      ? Buffer.from(await response.arrayBuffer())
-      : (
-          await promisify(execFile)(
-            "curl",
-            ["-fsSL", "--max-time", "35", url],
-            { encoding: "buffer", maxBuffer: 20000000 },
-          )
-        ).stdout;
+    bytes = await download(url).catch(() => null);
+    if (!valid(bytes)) {
+      const repo = url.slice(root.length).split("/").slice(0, 2).join("/");
+      console.log("Retrying through GitHub API", repo);
+      const { stdout } = await promisify(execFile)(
+        "curl",
+        [
+          "-fsSL",
+          "--max-time",
+          "45",
+          "-H",
+          "Accept: application/vnd.github.raw+json",
+          "https://api.github.com/repos/" + repo + "/git/blobs/" + blob,
+        ],
+        { encoding: "buffer", maxBuffer: 20000000 },
+      );
+      bytes = stdout;
+    }
     if (!valid(bytes)) throw Error("Archive checksum mismatch");
     await mkdir(".data", { recursive: true });
     await writeFile(path, bytes);
@@ -169,16 +187,19 @@ export async function archive() {
     load(
       cs + "/data/questions-all.json",
       "44a1e1def74e7b3f51fde7e58ee960539a1f7c454df42b3eda54e9a633c91c3e",
+      "43887afbe7b08c41ec401cc0576424bdaa344f28",
     ).then((a) =>
       a.filter((x) => x.branch === "CSE" && x.year < 2014).map(normalize),
     ),
     load(
       recent + "data/pyqs.json",
       "ab75b7f0e76bbc6f3f19731e8d56ac7de717ac95d97b27570808bc8feb545a07",
+      "7c40e03e9989927e9e8af9f79c5fe610ec95635e",
     ).then((a) => a.questions.map(modern)),
     load(
       it,
       "7b92f5ccd3b433f3a16f580858b9cea5e075a89ae9e2de8bf7d0633e3a00a25e",
+      "958e266f732c29851ce13c447dd78b84a92b056d",
     ).then((a) => a.filter((x) => x.branch === "IT").map(normalize)),
   ]);
   return sets

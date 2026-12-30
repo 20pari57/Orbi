@@ -64,10 +64,35 @@ const id = (localStorage.id ||= Array.from(
   (x) => x.toString(16).padStart(2, "0"),
 ).join(""));
 const endpoint = "/api/state/" + id;
-const { bank, papers, sync } = await (await fetch("/api/bank")).json();
+async function loadPractice() {
+  const cache = await window.caches?.open("orbi-practice-v1").catch(() => null);
+  const url = "/api/practice";
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw Error("Practice server unavailable");
+    const copy = response.clone();
+    const data = await response.json();
+    if (data.papers.length === 2679) {
+      await cache?.put(url, copy).catch(() => null);
+      return data;
+    }
+    const previous = await cache?.match(url);
+    return previous
+      ? { ...(await previous.json()), cached: true, sync: data.sync }
+      : data;
+  } catch (error) {
+    const previous = await cache?.match(url);
+    if (previous)
+      return { ...(await previous.json()), cached: true, sync: false };
+    document.getElementById("root").innerHTML =
+      '<main class="wrap inner">Could not load practice questions. Restart Orbi with npm run dev, then reload.<button class="primary" onclick="location.reload()">Reload</button></main>';
+    throw error;
+  }
+}
+const { bank, papers, sync, cached } = await loadPractice();
 let initial = JSON.parse(localStorage.state || "null");
 if (sync) {
-  const remote = await fetch(endpoint)
+  const remote = await fetch(endpoint, { signal: AbortSignal.timeout(3000) })
     .then((r) => r.json())
     .catch(() => null);
   if (remote && (!initial || remote.time > initial.time)) initial = remote;
@@ -251,42 +276,16 @@ function Question({ q, mark, record, next, nextLabel, inline = false }) {
   );
 }
 
-function Sheet({ subject, year, shown, mark, record, finish }) {
-  const [rows, setRows] = useState(null);
-  const [attempt, retry] = useState(0);
-  React.useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/paper/" + subject + "/" + year, { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw Error();
-        return res.json();
-      })
-      .then((items) => setRows(new Map(items.map((x) => [x.key, x]))))
-      .catch(() => {
-        if (!controller.signal.aborted) setRows(false);
-      });
-    return () => controller.abort();
-  }, [subject, year, attempt]);
-  if (!shown.length) return <p>No questions match these filters.</p>;
-  if (rows === null) return <p>Loading questions…</p>;
-  if (!rows || shown.some((x) => !rows.has(x.key)))
-    return (
-      <button
-        onClick={() => {
-          setRows(null);
-          retry(attempt + 1);
-        }}
-      >
-        Questions unavailable · Retry
-      </button>
-    );
+function Sheet({ shown, mark, record, finish }) {
+  if (!shown.length)
+    return <p>No matching questions. Change the filters above.</p>;
   return shown.map((x, i) => {
     const following = shown[i + 1];
     return (
       <Question
         key={x.key}
         inline
-        q={rows.get(x.key)}
+        q={x}
         mark={mark}
         record={record}
         nextLabel={following ? "Next question" : "Back to years"}
@@ -300,46 +299,74 @@ function Sheet({ subject, year, shown, mark, record, finish }) {
   });
 }
 
-const last = JSON.parse(sessionStorage.getItem("orbi-view") || "null");
-const resume =
-  last &&
-  questions.some(
-    (x) => x.s === last.subject && String(x.year) === last.filters.year,
+function route() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const subject = params.has("subject") ? Number(params.get("subject")) : null;
+  const year = params.get("year");
+
+  const pool = questions.filter((x) => x.s === subject);
+  if (!pool.length) return { subject: null, filters: {} };
+  const valid = pool.some((x) =>
+    year === "All" ? x.year : String(x.year ?? "Original") === year,
   );
+  return {
+    subject,
+    filters: valid
+      ? {
+          year,
+          ...Object.fromEntries(
+            ["type", "paper", "topic"].map((k) => [k, params.get(k) || ""]),
+          ),
+        }
+      : {},
+  };
+}
+const initialRoute = route();
 function App() {
   const [data, set] = useState(initial || { saved: [], results: {} });
   const [page, go] = useState(0),
-    [subject, open] = useState(resume ? last.subject : null),
+    [subject, open] = useState(initialRoute.subject),
     [query, search] = useState("");
   const [quiz, start] = useState([]);
   const { saved, results } = data;
-  const [filters, filter] = useState(resume ? last.filters : {});
+  const [filters, filter] = useState(initialRoute.filters);
+  function changeFilter(key, value) {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (value) params.set(key, value);
+    else params.delete(key);
+    history.replaceState(null, "", "#" + params);
+    filter({ ...filters, [key]: value });
+  }
+  function visit(subject, year, type) {
+    const params = new URLSearchParams();
+    if (subject !== null) params.set("subject", subject);
+    if (year) params.set("year", year);
+    if (type) params.set("type", type);
+    history.pushState(
+      null,
+      "",
+      location.pathname + location.search + (params.size ? "#" + params : ""),
+    );
+    open(subject);
+    filter(year ? { year, type: type || "" } : {});
+    play();
+  }
   React.useEffect(() => {
-    if (Number(filters.year))
-      sessionStorage.setItem("orbi-view", JSON.stringify({ subject, filters }));
-    else sessionStorage.removeItem("orbi-view");
-  }, [subject, filters]);
+    function restore() {
+      const { subject, filters } = route();
+      go(0);
+      open(subject);
+      filter(filters);
+      play();
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   function record(key, value) {
     save({ results: { ...results, [key]: value } });
   }
-  const [detail, load] = useState(null);
-  const current = quiz[0];
-  React.useEffect(() => {
-    if (!current?.year) return;
-    const controller = new AbortController();
-    fetch("/api/question/" + current.key, { signal: controller.signal })
-      .then((r) => r.json())
-      .then(load)
-      .catch((e) => {
-        if (!controller.signal.aborted) load({ key: current.key, error: true });
-      });
-    return () => controller.abort();
-  }, [current]);
-  const q = current?.year
-    ? detail?.key === current.key
-      ? detail
-      : null
-    : current;
+  const current = quiz[0],
+    q = current;
   const solved = questions.filter((x) => results[x.key] === true).length,
     total = Object.keys(results).length;
   function save(change) {
@@ -364,10 +391,8 @@ function App() {
   }
   function nav(i) {
     go(i);
-    filter({});
-    open(null);
     search("");
-    play();
+    visit(null);
   }
   const pool = questions.filter((x) =>
     subject !== null
@@ -377,9 +402,8 @@ function App() {
         : x.key in results,
   );
   const year = filters.year;
-  function selectYear(year) {
-    filter({ year });
-    window.scrollTo(0, 0);
+  function selectYear(year, type) {
+    visit(subject, year, type);
   }
   const yearPool = pool.filter(
     (x) =>
@@ -435,6 +459,27 @@ function App() {
           </button>
         </div>
       </header>
+      {(cached || papers.length !== 2679) && (
+        <aside className="wrap archive-warning">
+          {cached
+            ? "Using saved questions."
+            : papers.length +
+              " of 2,679 questions loaded. Some years are unavailable."}
+          <button
+            onClick={async (e) => {
+              e.currentTarget.disabled = true;
+              e.currentTarget.textContent = "Checking archive…";
+              try {
+                await fetch("/api/practice/retry", { method: "POST" });
+              } finally {
+                location.reload();
+              }
+            }}
+          >
+            Retry download
+          </button>
+        </aside>
+      )}
       {!page && subject === null && !current ? (
         <main className="wrap">
           <section>
@@ -524,8 +569,7 @@ function App() {
                   className="card"
                   style={{ "--accent": colors[s % 6] }}
                   onClick={() => {
-                    open(s);
-                    window.scrollTo(0, 0);
+                    visit(s);
                   }}
                 >
                   <div className="row">
@@ -570,13 +614,7 @@ function App() {
                 ? "Choose year"
                 : "All subjects"}
           </button>
-          {current && !q ? (
-            <p>Loading question…</p>
-          ) : q?.error ? (
-            <button onClick={() => play()}>
-              Unable to load question · Return
-            </button>
-          ) : q ? (
+          {q ? (
             <Question
               key={q.key}
               q={q}
@@ -623,9 +661,7 @@ function App() {
                         aria-label={title}
                         key={k}
                         value={filters[k] || ""}
-                        onChange={(e) =>
-                          filter({ ...filters, [k]: e.target.value })
-                        }
+                        onChange={(e) => changeFilter(k, e.target.value)}
                       >
                         <option value="">{title}</option>
                         {[
@@ -656,8 +692,6 @@ function App() {
               {Number(year) > 0 ? (
                 <Sheet
                   key={subject + "-" + year}
-                  subject={subject}
-                  year={year}
                   shown={shown}
                   mark={mark}
                   record={record}

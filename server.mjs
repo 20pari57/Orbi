@@ -1,12 +1,20 @@
+import { gzipSync } from "node:zlib";
+import { existsSync } from "node:fs";
+if (existsSync(".env")) process.loadEnvFile(".env");
 import { archive, subjects as bank } from "./archive.mjs";
-const pyqs = await archive();
-const details = new Map(pyqs.map((x) => [x.key, x]));
-const papers = pyqs.map(
-  ({ text, choices, answer, why, images, ...summary }) => ({
+let pyqs, details, papers, compressed;
+function setBank(entries) {
+  pyqs = entries;
+  details = new Map(pyqs.map((x) => [x.key, x]));
+  papers = pyqs.map(({ text, choices, answer, why, images, ...summary }) => ({
     ...summary,
     preview: text.length > 175 ? text.slice(0, 175) + "…" : text,
-  }),
-);
+  }));
+  compressed = gzipSync(
+    JSON.stringify({ bank, papers: entries, sync: !!records }),
+  );
+  console.log("Orbi year practice loaded", entries.length, "of 2679 PYQs");
+}
 import express from "express";
 import { MongoClient } from "mongodb";
 const app = express();
@@ -21,7 +29,24 @@ try {
   console.warn("MongoDB unavailable, browser storage only", e.message);
 }
 const records = client?.db("orbi").collection("progress");
+setBank(await archive());
 app.use(express.json());
+let refreshing;
+app.post("/api/practice/retry", async (req, res) => {
+  if (pyqs.length < 2679) {
+    refreshing ??= archive()
+      .then(setBank)
+      .finally(() => (refreshing = null));
+    await refreshing;
+  }
+  res.json({ count: pyqs.length });
+});
+app.get("/api/practice", (req, res) => {
+  res.set("Cache-Control", "no-store").vary("Accept-Encoding");
+  if (req.acceptsEncodings("gzip"))
+    return res.type("json").set("Content-Encoding", "gzip").send(compressed);
+  res.json({ bank, papers: pyqs, sync: !!records });
+});
 app.get("/api/paper/:subject/:year", (req, res) => {
   const items = pyqs.filter(
     (q) =>
@@ -49,5 +74,10 @@ app.use("/api/state/:id", async (req, res) => {
 });
 app.use(express.static("dist"));
 app.listen(process.env.PORT || 3000, "0.0.0.0", () =>
-  console.log("Orbi started. MongoDB:", !!records),
+  console.log(
+    "Orbi year practice ready at http://localhost:" +
+      (process.env.PORT || 3000),
+    "MongoDB:",
+    !!records,
+  ),
 );
