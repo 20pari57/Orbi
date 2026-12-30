@@ -67,7 +67,8 @@ const id = (localStorage.id ||= Array.from(
 const endpoint = "/api/state/" + id;
 async function loadPractice() {
   const cache = await window.caches?.open("orbi-practice-v1").catch(() => null);
-  const url = "/api/practice";
+  const url =
+    import.meta.env.MODE === "vercel" ? "/practice.json" : "/api/practice";
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw Error("Practice server unavailable");
@@ -86,7 +87,7 @@ async function loadPractice() {
     if (previous)
       return { ...(await previous.json()), cached: true, sync: false };
     document.getElementById("root").innerHTML =
-      '<main class="wrap inner">Could not load practice questions. Restart Orbi with npm run dev, then reload.<button class="primary" onclick="location.reload()">Reload</button></main>';
+      '<main class="wrap inner">Practice questions are unavailable. Check your connection and reload.<button class="primary" onclick="location.reload()">Reload</button></main>';
     throw error;
   }
 }
@@ -453,7 +454,8 @@ function App() {
               e.currentTarget.disabled = true;
               e.currentTarget.textContent = "Checking archive…";
               try {
-                await fetch("/api/practice/retry", { method: "POST" });
+                if (import.meta.env.MODE !== "vercel")
+                  await fetch("/api/practice/retry", { method: "POST" });
               } finally {
                 location.reload();
               }

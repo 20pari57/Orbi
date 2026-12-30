@@ -23,3 +23,9 @@ Subjects open with All years selected, including undated drills. The two-column 
 Set MONGODB_URI in .env or in the server environment before startup to persist anonymous progress in orbi.progress. With Node 24 and a local .env file you can use `npm run build && node --env-file=.env server.mjs`. Otherwise the browser keeps progress locally. Each browser uses a random private identifier. Clearing local storage loses access. This study prototype has no accounts. Add authentication and rate limits before public deployment.
 
 Original bank entries use subject and row indices. Append rows to preserve progress. PYQs use stable source IDs. Accuracy uses the latest answer per attempted question.
+
+## Vercel
+
+Use the repository root, Node 24 and the build command and output directory in `vercel.json`. The build downloads and verifies the archives and emits `dist/practice.json` as a public static file. An incomplete download fails the build. Confirm distribution rights before public hosting. No Express process or MongoDB connection is required for practice. To enable anonymous progress sync, configure MONGODB_URI as a server-side Vercel environment variable and redeploy. Never prefix this secret with VITE_. The state function uses the same orbi.progress collection as Express.
+
+To check a deployment, open /practice.json and confirm it returns JSON. The home page should show 2,679 PYQs. If a build fails, check Vercel's build logs for the archive download that failed.
